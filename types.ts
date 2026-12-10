@@ -146,6 +146,7 @@ export interface ProductQueryParams {
 export interface PaginatedProductsResponse {
   items: Product[];
   total: number;
+  catalogTotal?: number;
   page: number;
   totalPages: number;
   totalMarsilSum: number;

@@ -3,6 +3,28 @@ import { firebaseService, DEFAULT_WHATSAPP_CONFIG, DEFAULT_CATALOG_META, DEFAULT
 import { parseCatalogBatch } from './catalogParser';
 import { localCatalogService } from './localCatalogService';
 
+let inFlightSyncPromise: Promise<CatalogMeta> | null = null;
+
+function buildCatalogMeta(items: Product[], partialMeta?: Partial<CatalogMeta>, fallbackSource = 'Catálogo Marsil'): CatalogMeta {
+  let comMarsil = 0;
+  let comBoraceia = 0;
+  let zerados = 0;
+  for (const p of items) {
+    if (p.estoqueMarsil > 0) comMarsil++;
+    if (p.estoqueBoraceia > 0) comBoraceia++;
+    if (p.estoqueMarsil <= 0 && p.estoqueBoraceia <= 0) zerados++;
+  }
+  return {
+    totalProducts: items.length,
+    lastUpdated: partialMeta?.lastUpdated || new Date().toISOString(),
+    sourceName: partialMeta?.sourceName || fallbackSource,
+    syncUrl: partialMeta?.syncUrl || '',
+    itensComEstoqueMarsil: partialMeta?.itensComEstoqueMarsil ?? comMarsil,
+    itensComEstoqueBoraceia: partialMeta?.itensComEstoqueBoraceia ?? comBoraceia,
+    itensZerados: partialMeta?.itensZerados ?? zerados
+  };
+}
+
 export const api = {
   /**
    * Status do sistema e metadados do catálogo
@@ -23,35 +45,45 @@ export const api = {
         serverRes = await res.json();
       }
     } catch {
-      // Ambiente estático / Vercel: usa Firestore e armazenamento local
+      // Ambiente estático / Vercel: usa Firestore, snapshot ou armazenamento local
     }
 
-    // Busca metadados em tempo real do Firestore para garantir versão mais recente
+    // Só consulta meta no Firestore se o servidor Node não retornou catálogo populado (economiza cota diária de leitura)
     let firestoreMeta: CatalogMeta | null = null;
-    try {
-      firestoreMeta = await firebaseService.getCatalogMeta();
-    } catch {}
+    if (!serverRes || (serverRes.productsCount ?? 0) <= 10) {
+      try {
+        const fetched = await firebaseService.getCatalogMeta();
+        if (fetched && fetched.totalProducts > 0) {
+          firestoreMeta = fetched;
+        }
+      } catch {}
+    }
 
     const localMeta = await localCatalogService.getMeta();
     const localProds = await localCatalogService.getProducts();
 
-    const latestMeta = (firestoreMeta && firestoreMeta.totalProducts > 0 && (!serverRes || !serverRes.catalogMeta || new Date(firestoreMeta.lastUpdated).getTime() >= new Date(serverRes.catalogMeta.lastUpdated || 0).getTime()))
-      ? firestoreMeta
-      : (serverRes?.catalogMeta || firestoreMeta || localMeta || DEFAULT_CATALOG_META);
+    const serverMeta: CatalogMeta | null = (serverRes?.catalogMeta && serverRes.catalogMeta.totalProducts > 0)
+      ? serverRes.catalogMeta
+      : null;
 
-    // Se o catálogo remoto (Firestore ou Servidor) tem uma versão mais recente que a local do dispositivo, sincroniza
-    const needsSync = latestMeta && latestMeta.totalProducts > 0 && (
-      localProds.length <= 10 || 
-      (localMeta?.lastUpdated && latestMeta.lastUpdated && latestMeta.lastUpdated !== localMeta.lastUpdated)
+    const latestMeta = (firestoreMeta && (!serverMeta || new Date(firestoreMeta.lastUpdated).getTime() >= new Date(serverMeta.lastUpdated || 0).getTime()))
+      ? firestoreMeta
+      : (serverMeta || (localMeta && localMeta.totalProducts > 0 ? localMeta : null) || DEFAULT_CATALOG_META);
+
+    // Se o dispositivo novo (Edge, Firefox, anônimo) ainda não tem os produtos locais ou está desatualizado, sincroniza
+    const needsSync = localProds.length <= 10 || (
+      latestMeta.totalProducts > 0 &&
+      latestMeta.lastUpdated &&
+      latestMeta.lastUpdated !== localMeta?.lastUpdated
     );
 
     if (needsSync) {
-      this.syncCatalog(true).catch(() => {});
+      this.syncCatalog(false).catch(() => {});
     }
 
     return {
       status: 'online',
-      productsCount: latestMeta?.totalProducts || serverRes?.productsCount || localProds.length || 0,
+      productsCount: latestMeta.totalProducts || serverRes?.productsCount || localProds.length || 0,
       catalogMeta: latestMeta,
       whatsappConfig: serverRes?.whatsappConfig || DEFAULT_WHATSAPP_CONFIG,
       vendedores: serverRes?.vendedores || DEFAULT_VENDEDORES,
@@ -60,67 +92,101 @@ export const api = {
   },
 
   /**
-   * Força sincronização ativa do catálogo a partir do Firestore / Servidor
+   * Sincronização resiliente do catálogo:
+   * 1) Servidor Node (/api/products/all) - instantâneo e sem gasto de cota Firestore
+   * 2) Firebase Firestore (fallback ou ambiente estático)
+   * 3) Snapshot público estático (/catalog-snapshot.json) - garantia contra cota excedida em qualquer navegador
    */
   async syncCatalog(force = false): Promise<CatalogMeta> {
-    // 1. Tenta acionar o servidor Node para garantir que o backend também sincronizou do Firestore
-    try {
-      await fetch(`/api/sync?_t=${Date.now()}`, { method: 'POST' });
-    } catch {
-      // Backend offline ou ambiente estático
+    if (inFlightSyncPromise) {
+      return inFlightSyncPromise;
     }
 
-    // 2. Busca os metadados do Firestore
-    try {
-      const meta = await firebaseService.getCatalogMeta();
+    inFlightSyncPromise = (async (): Promise<CatalogMeta> => {
       const localMeta = await localCatalogService.getMeta();
       const localProds = await localCatalogService.getProducts();
 
-      const shouldDownload = force || localProds.length <= 10 || (meta.lastUpdated && meta.lastUpdated !== localMeta?.lastUpdated);
-
-      if (shouldDownload && meta.totalProducts > 0) {
-        console.log('[API] Baixando catálogo atualizado do Firestore para sincronização client-side...');
-        const firestoreProds = await firebaseService.getProductsFromFirestore();
-        if (firestoreProds && firestoreProds.length > 0) {
-          let comMarsil = 0;
-          let comBoraceia = 0;
-          let zerados = 0;
-          for (const p of firestoreProds) {
-            if (p.estoqueMarsil > 0) comMarsil++;
-            if (p.estoqueBoraceia > 0) comBoraceia++;
-            if (p.estoqueMarsil <= 0 && p.estoqueBoraceia <= 0) zerados++;
+      // 1. Tenta baixar catálogo completo diretamente do servidor Node (/api/products/all)
+      try {
+        const res = await fetch(`/api/products/all?_t=${Date.now()}`);
+        const contentType = res.headers.get('content-type') || '';
+        if (res.ok && contentType.includes('application/json')) {
+          const data = await res.json();
+          if (data && Array.isArray(data.items) && data.items.length > 10) {
+            const fullMeta = buildCatalogMeta(data.items, data.meta, 'Servidor Marsil');
+            const isDifferent = force || localProds.length <= 10 || fullMeta.lastUpdated !== localMeta?.lastUpdated || localProds.length !== data.items.length;
+            if (isDifferent) {
+              await localCatalogService.setCatalog(data.items, fullMeta);
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('marsil_catalog_refreshed', { detail: fullMeta }));
+              }
+            }
+            return fullMeta;
           }
-          const fullMeta: CatalogMeta = {
-            totalProducts: firestoreProds.length,
-            lastUpdated: meta.lastUpdated || new Date().toISOString(),
-            sourceName: meta.sourceName || 'Firebase Firestore',
-            syncUrl: meta.syncUrl || '',
-            itensComEstoqueMarsil: comMarsil,
-            itensComEstoqueBoraceia: comBoraceia,
-            itensZerados: zerados
-          };
-          await localCatalogService.setCatalog(firestoreProds, fullMeta);
-          
-          // Dispara evento para atualização imediata na interface sem necessidade de F5
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('marsil_catalog_refreshed', { detail: fullMeta }));
-          }
-
-          return fullMeta;
         }
+      } catch {
+        // Servidor indisponível (ex: ambiente estático)
       }
-      return meta;
-    } catch (err) {
-      console.warn('[API] Falha ao sincronizar do Firestore:', err);
-    }
 
-    const localMeta = await localCatalogService.getMeta();
-    return localMeta || DEFAULT_CATALOG_META;
+      // 2. Se for sincronização explícita e o servidor estava sem dados, tenta /api/sync
+      if (force) {
+        try {
+          await fetch(`/api/sync?_t=${Date.now()}`, { method: 'POST' });
+        } catch {}
+      }
+
+      // 3. Tenta sincronizar a partir do Firebase Firestore
+      try {
+        const meta = await firebaseService.getCatalogMeta();
+        const shouldDownload = force || localProds.length <= 10 || (meta.lastUpdated && meta.lastUpdated !== localMeta?.lastUpdated);
+
+        if (shouldDownload && meta.totalProducts > 0) {
+          const firestoreProds = await firebaseService.getProductsFromFirestore();
+          if (firestoreProds && firestoreProds.length > 0) {
+            const fullMeta = buildCatalogMeta(firestoreProds, meta, 'Firebase Firestore');
+            await localCatalogService.setCatalog(firestoreProds, fullMeta);
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('marsil_catalog_refreshed', { detail: fullMeta }));
+            }
+            return fullMeta;
+          }
+        }
+      } catch (err) {
+        console.warn('[API] Falha ao sincronizar do Firestore:', err);
+      }
+
+      // 4. Fallback universal: snapshot estático servido com a aplicação (/catalog-snapshot.json)
+      try {
+        const snapRes = await fetch(`/catalog-snapshot.json?_t=${Date.now()}`);
+        const contentType = snapRes.headers.get('content-type') || '';
+        if (snapRes.ok && contentType.includes('application/json')) {
+          const snapData = await snapRes.json();
+          if (snapData && Array.isArray(snapData.items) && snapData.items.length > 10) {
+            const fullMeta = buildCatalogMeta(snapData.items, snapData.meta, 'Catálogo Marsil');
+            await localCatalogService.setCatalog(snapData.items, fullMeta);
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('marsil_catalog_refreshed', { detail: fullMeta }));
+            }
+            return fullMeta;
+          }
+        }
+      } catch (err) {
+        console.warn('[API] Falha ao carregar snapshot estático:', err);
+      }
+
+      return localMeta || DEFAULT_CATALOG_META;
+    })();
+
+    try {
+      return await inFlightSyncPromise;
+    } finally {
+      inFlightSyncPromise = null;
+    }
   },
 
   /**
    * Consulta de produtos com busca, filtros e paginação
-   * Funciona com servidor Node, PWA e Vercel (via IndexedDB e Firestore)
+   * Funciona em qualquer navegador (Chrome, Edge, Firefox, Safari) mesmo sem cache prévio
    */
   async queryProducts(params: ProductQueryParams): Promise<PaginatedProductsResponse> {
     const query = new URLSearchParams();
@@ -137,8 +203,15 @@ export const api = {
       const contentType = res.headers.get('content-type') || '';
       if (res.ok && contentType.includes('application/json')) {
         const json = await res.json();
-        // Se o servidor retornou catálogo real (> 10 itens)
-        if (json && Array.isArray(json.items) && json.total > 10) {
+        const hasRealCatalog =
+          json &&
+          Array.isArray(json.items) &&
+          ((json.catalogTotal ?? 0) > 10 || json.total > 10 || (Array.isArray(json.fornecedores) && json.fornecedores.length > 0));
+
+        if (hasRealCatalog) {
+          if (!localCatalogService.hasCatalog()) {
+            this.syncCatalog(false).catch(() => {});
+          }
           return json;
         }
       }
@@ -146,24 +219,27 @@ export const api = {
       // Backend não disponível (como na Vercel); prossegue para motor client-side
     }
 
-    // Se já temos produtos no IndexedDB local com quantidade real
+    // Se já temos produtos no IndexedDB / memória local com quantidade real
     const localProds = await localCatalogService.getProducts();
     if (localProds.length > 10) {
       return localCatalogService.queryProducts(params);
     }
 
-    // Se não há dados locais com mais de 10 produtos, sincroniza do Firebase Firestore
+    // Se navegador novo ainda está vazio, sincroniza (Servidor -> Firestore -> Snapshot)
     try {
-      await this.syncCatalog(true);
-      return localCatalogService.queryProducts(params);
+      await this.syncCatalog(false);
+      if (localCatalogService.hasCatalog()) {
+        return localCatalogService.queryProducts(params);
+      }
     } catch (err) {
-      console.warn('[API] Erro ao sincronizar catálogo do Firestore:', err);
+      console.warn('[API] Erro ao sincronizar catálogo local:', err);
     }
 
-    // Retorno padrão vazio caso o catálogo ainda não tenha recebido carga
+    // Retorno padrão vazio caso nenhuma fonte tenha carga ainda
     return {
       items: [],
       total: 0,
+      catalogTotal: 0,
       page: params.page || 1,
       totalPages: 1,
       totalMarsilSum: 0,
@@ -186,6 +262,10 @@ export const api = {
       }
     } catch {
       // Fallback local
+    }
+
+    if (!localCatalogService.hasCatalog()) {
+      await this.syncCatalog(false).catch(() => {});
     }
 
     const prod = localCatalogService.getProductByCode(code);

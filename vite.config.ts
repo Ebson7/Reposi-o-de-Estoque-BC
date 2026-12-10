@@ -50,8 +50,13 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api/, /.*sw\.js/, /.*firebase-messaging-sw\.js/],
         runtimeCaching: [
           {
-            // Nunca cachear chamadas de API do servidor nem scripts de service worker
-            urlPattern: /^\/api\/.*|.*sw\.js.*|.*firebase-messaging-sw\.js.*|.*manifest.*/i,
+            // Nunca cachear chamadas de API do servidor, snapshot de estoque nem scripts de service worker
+            urlPattern: ({ url }) =>
+              url.pathname.startsWith('/api/') ||
+              url.pathname.includes('sw.js') ||
+              url.pathname.includes('firebase-messaging-sw') ||
+              url.pathname.includes('manifest') ||
+              url.pathname.includes('catalog-snapshot'),
             handler: 'NetworkOnly',
           },
           {

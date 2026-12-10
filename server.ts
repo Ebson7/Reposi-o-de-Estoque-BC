@@ -22,7 +22,8 @@ async function startServer() {
       p.endsWith('.html') ||
       p.includes('sw.js') ||
       p.includes('firebase-messaging-sw') ||
-      p.includes('manifest')
+      p.includes('manifest') ||
+      p.includes('catalog-snapshot')
     ) {
       res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate, max-age=0");
       res.setHeader("Pragma", "no-cache");
@@ -110,6 +111,16 @@ async function startServer() {
     } catch (err: any) {
       console.error("[API Products] Erro na consulta:", err);
       res.status(500).json({ error: err.message || "Erro ao consultar produtos" });
+    }
+  });
+
+  // Lista completa para sincronização rápida entre navegadores novos sem consumir cota do Firestore
+  app.get("/api/products/all", (req, res) => {
+    try {
+      const snapshot = store.getAllProductsSnapshot();
+      res.json(snapshot);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
     }
   });
 

@@ -64,7 +64,13 @@ class LocalCatalogService {
             this.isLoadedFromStorage = true;
             resolve();
           };
+          tx.onabort = () => {
+            this.isLoadedFromStorage = true;
+            resolve();
+          };
         });
+      } else {
+        this.isLoadedFromStorage = true;
       }
     } catch {
       this.isLoadedFromStorage = true;
@@ -187,6 +193,7 @@ class LocalCatalogService {
     return {
       items,
       total,
+      catalogTotal: this.inMemoryProducts.length,
       page,
       totalPages,
       totalMarsilSum,

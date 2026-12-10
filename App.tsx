@@ -120,15 +120,19 @@ export default function App() {
         api.getVendedores()
       ]);
 
-      setCatalogMeta(statusRes.catalogMeta);
+      if (statusRes.catalogMeta && statusRes.catalogMeta.totalProducts > 0) {
+        setCatalogMeta(statusRes.catalogMeta);
+      }
       setWhatsappConfig(statusRes.whatsappConfig);
       setRequests(reqsRes);
       setVendedores(vendsRes);
 
-      // Se o catálogo possui menos de 10 produtos ou foi identificado catálogo mais recente, força sincronização
+      // Se o catálogo possui menos de 10 produtos ou ainda não carregou localmente, sincroniza sem sobrescrever meta válido com 0
       if (statusRes.productsCount <= 10) {
-        const syncedMeta = await api.syncCatalog(true);
-        setCatalogMeta(syncedMeta);
+        const syncedMeta = await api.syncCatalog(false);
+        if (syncedMeta && syncedMeta.totalProducts > 0) {
+          setCatalogMeta(syncedMeta);
+        }
       }
     } catch (err) {
       console.error("[App] Erro ao carregar dados iniciais:", err);
@@ -168,12 +172,14 @@ export default function App() {
 
     // 4. Escuta metadados do catálogo em tempo real no Firestore (reflete novas planilhas instantaneamente)
     const unsubCatalogMeta = firebaseService.subscribeToCatalogMeta((liveMeta) => {
-      if (liveMeta && liveMeta.lastUpdated) {
+      if (liveMeta && liveMeta.lastUpdated && liveMeta.totalProducts > 0) {
         setCatalogMeta(prev => {
-          if (prev.lastUpdated && prev.lastUpdated !== liveMeta.lastUpdated) {
+          if (prev.totalProducts > 0 && prev.lastUpdated && prev.lastUpdated !== liveMeta.lastUpdated) {
             console.log("[App] Nova versão de catálogo detectada no Firestore! Atualizando produtos...");
             api.syncCatalog(true).then(newMeta => {
-              setCatalogMeta(newMeta);
+              if (newMeta && newMeta.totalProducts > 0) {
+                setCatalogMeta(newMeta);
+              }
             }).catch(() => {});
           }
           return { ...prev, ...liveMeta };
@@ -190,17 +196,22 @@ export default function App() {
 
     // 6. Escuta eventos locais de catálogo atualizado
     const handleLocalCatalogRefreshed = (e: any) => {
-      if (e.detail) {
+      if (e.detail && e.detail.totalProducts > 0) {
         setCatalogMeta(e.detail);
       }
     };
     window.addEventListener('marsil_catalog_refreshed', handleLocalCatalogRefreshed);
 
-    // 7. Sincronização automática quando o usuário volta ao PWA / app (visibilidade ou foco)
+    // 7. Sincronização automática com throttle quando o usuário volta ao PWA / app
+    let lastFocusCheckAt = 0;
     const handleVisibilityOrFocus = () => {
-      if (document.visibilityState === 'visible') {
+      const now = Date.now();
+      if (document.visibilityState === 'visible' && now - lastFocusCheckAt > 30000) {
+        lastFocusCheckAt = now;
         api.getStatus().then(statusRes => {
-          setCatalogMeta(statusRes.catalogMeta);
+          if (statusRes.catalogMeta && statusRes.catalogMeta.totalProducts > 0) {
+            setCatalogMeta(statusRes.catalogMeta);
+          }
         }).catch(() => {});
       }
     };

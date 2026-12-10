@@ -229,14 +229,12 @@ class CentralStore {
     this.loadFromDisk();
     this.startKeepAlive();
     this.initFirestore();
-    // Executa sincronização com o Firestore imediatamente na inicialização
-    this.syncWithFirestore().catch((err) => {
-      console.warn("[Store] Erro ao sincronizar catálogo do Firestore na inicialização:", err);
-    });
-    // Verificação de segurança a cada 30 segundos
-    setInterval(() => {
-      this.syncWithFirestore().catch(() => {});
-    }, 30 * 1000);
+    // Executa sincronização inicial com o Firestore apenas se o catálogo local ainda estiver vazio ou com seed
+    if (this.products.length <= 10) {
+      this.syncWithFirestore().catch((err) => {
+        console.warn("[Store] Erro ao sincronizar catálogo do Firestore na inicialização:", err);
+      });
+    }
   }
 
   private initFirestore(): void {
@@ -480,6 +478,12 @@ class CentralStore {
           this.vendedores = Array.from(new Set([...DEFAULT_VENDEDORES, ...(parsed.vendedores || [])])).sort();
           this.whatsappConfig = parsed.whatsappConfig || this.whatsappConfig;
           this.refreshCatalogMeta(parsed.catalogMeta?.sourceName, parsed.catalogMeta?.syncUrl);
+          if (parsed.catalogMeta?.lastUpdated) {
+            this.catalogMeta.lastUpdated = parsed.catalogMeta.lastUpdated;
+          }
+          if (this.products.length > 10) {
+            this.savePublicSnapshot();
+          }
           console.log(`[Database] Carregados ${this.products.length} produtos e ${this.requests.length} solicitações do disco.`);
           return;
         }
@@ -488,12 +492,57 @@ class CentralStore {
       console.warn("[Database] Erro ao ler database.json, inicializando com dados padrão:", err);
     }
 
+    // Fallback: tentar carregar snapshot estático se existir (ex: ambiente sem database.json populado)
+    try {
+      const snapshotFile = path.join(process.cwd(), 'public', 'catalog-snapshot.json');
+      if (fs.existsSync(snapshotFile)) {
+        const snapRaw = fs.readFileSync(snapshotFile, 'utf-8');
+        const snapParsed = JSON.parse(snapRaw);
+        if (snapParsed && Array.isArray(snapParsed.items) && snapParsed.items.length > 10) {
+          this.products = snapParsed.items.map((p: Product) => this.calculateProductMetrics(p));
+          this.vendedores = [...DEFAULT_VENDEDORES].sort();
+          this.requests = [];
+          this.refreshCatalogMeta(snapParsed.meta?.sourceName || 'Snapshot Público', snapParsed.meta?.syncUrl);
+          if (snapParsed.meta?.lastUpdated) {
+            this.catalogMeta.lastUpdated = snapParsed.meta.lastUpdated;
+          }
+          this.saveToDisk();
+          console.log(`[Database] Carregados ${this.products.length} produtos do snapshot estático.`);
+          return;
+        }
+      }
+    } catch (err) {
+      console.warn("[Database] Erro ao ler catalog-snapshot.json:", err);
+    }
+
     // Inicialização com dados padrão
     this.products = INITIAL_SEED_PRODUCTS.map(p => this.calculateProductMetrics(p));
     this.vendedores = [...DEFAULT_VENDEDORES].sort();
     this.requests = [];
     this.refreshCatalogMeta("Catálogo Inicial Padrão");
     this.saveToDisk();
+  }
+
+  public savePublicSnapshot(): void {
+    if (this.products.length <= 10) return;
+    try {
+      const payload = JSON.stringify({
+        meta: this.catalogMeta,
+        items: this.products
+      });
+      const publicDir = path.join(process.cwd(), 'public');
+      if (!fs.existsSync(publicDir)) {
+        fs.mkdirSync(publicDir, { recursive: true });
+      }
+      fs.writeFileSync(path.join(publicDir, 'catalog-snapshot.json'), payload, 'utf-8');
+
+      const distDir = path.join(process.cwd(), 'dist');
+      if (fs.existsSync(distDir)) {
+        fs.writeFileSync(path.join(distDir, 'catalog-snapshot.json'), payload, 'utf-8');
+      }
+    } catch (err) {
+      console.warn("[Database] Aviso ao gravar catalog-snapshot.json:", err);
+    }
   }
 
   public saveToDisk(): void {
@@ -507,6 +556,9 @@ class CentralStore {
         catalogMeta: this.catalogMeta
       };
       fs.writeFileSync(DB_FILE, JSON.stringify(payload, null, 2), 'utf-8');
+      if (this.products.length > 10) {
+        this.savePublicSnapshot();
+      }
     } catch (err) {
       console.error("[Database] Erro ao salvar database.json:", err);
     }
@@ -648,6 +700,7 @@ class CentralStore {
     return {
       items,
       total,
+      catalogTotal: this.products.length,
       page,
       totalPages,
       totalMarsilSum,
@@ -655,6 +708,14 @@ class CentralStore {
       fornecedores,
       situacoes,
       lastUpdated: this.catalogMeta.lastUpdated
+    };
+  }
+
+  // Obter todos os produtos completos e metadados para sincronização instantânea com novos navegadores
+  public getAllProductsSnapshot(): { meta: CatalogMeta; items: Product[] } {
+    return {
+      meta: this.catalogMeta,
+      items: this.products
     };
   }
 
