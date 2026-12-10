@@ -5,8 +5,8 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { fcmService } from '../fcmService';
 
 interface HeaderProps {
-  activeTab: 'user' | 'requests' | 'admin';
-  setActiveTab: (tab: 'user' | 'requests' | 'admin') => void;
+  activeTab: 'consult' | 'user' | 'requests' | 'admin';
+  setActiveTab: (tab: 'consult' | 'user' | 'requests' | 'admin') => void;
   authRole: 'none' | 'vendor' | 'admin';
   onOpenLogin: (role: 'admin') => void;
   onLogout: () => void;
@@ -182,9 +182,21 @@ export const Header: React.FC<HeaderProps> = ({
               )}
             </button>
 
-            {/* Nav Tabs (Exclusivo Admin - para usuário a tela é somente Consulta) */}
+            {/* Nav Tabs */}
             {authRole === 'admin' ? (
               <div className="hidden sm:flex bg-slate-100 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200/80 dark:border-slate-700/80">
+                <button
+                  onClick={() => setActiveTab('consult')}
+                  className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
+                    activeTab === 'consult'
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Search className="w-4 h-4" />
+                  <span>Consulte Aqui</span>
+                </button>
+
                 <button
                   onClick={() => setActiveTab('user')}
                   className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
@@ -193,8 +205,8 @@ export const Header: React.FC<HeaderProps> = ({
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
-                  <Search className="w-4 h-4" />
-                  <span>Consulta</span>
+                  <Package className="w-4 h-4" />
+                  <span>Pedidos</span>
                 </button>
 
                 <button
@@ -227,9 +239,29 @@ export const Header: React.FC<HeaderProps> = ({
                 </button>
               </div>
             ) : (
-              <div className="hidden sm:flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-900/60 text-xs font-bold">
-                <Search className="w-3.5 h-3.5" />
-                <span>Consulta de Estoque</span>
+              <div className="hidden sm:flex bg-slate-100 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200/80 dark:border-slate-700/80">
+                <button
+                  onClick={() => setActiveTab('consult')}
+                  className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    activeTab === 'consult'
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Search className="w-3.5 h-3.5" />
+                  <span>Consulte Aqui</span>
+                </button>
+                <button
+                  onClick={() => setActiveTab('user')}
+                  className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    activeTab === 'user'
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <ShoppingCart className="w-3.5 h-3.5" />
+                  <span>Fazer Pedido</span>
+                </button>
               </div>
             )}
 

@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { Search, ShoppingCart, ShieldCheck, Download, Smartphone, HelpCircle, CheckCircle2 } from 'lucide-react';
+import { Search, ShoppingCart, ShieldCheck, Download, HelpCircle, CheckCircle2, Package } from 'lucide-react';
 import { usePWAInstall } from './usePWAInstall';
 
 interface MobileBottomNavProps {
-  activeTab: 'user' | 'requests' | 'admin';
-  setActiveTab: (tab: 'user' | 'requests' | 'admin') => void;
+  activeTab: 'consult' | 'user' | 'requests' | 'admin';
+  setActiveTab: (tab: 'consult' | 'user' | 'requests' | 'admin') => void;
   authRole: 'none' | 'vendor' | 'admin';
   onOpenLogin: (role: 'admin') => void;
   pendingRequestsCount: number;
@@ -76,7 +76,26 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       >
         <div className="flex items-center justify-around h-16 max-w-lg mx-auto px-2">
           
-          {/* Tab Consulta / Estoque */}
+          {/* Tab Consulte Aqui (Somente Consulta) */}
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('consult');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className={`flex flex-col items-center justify-center flex-1 py-1 rounded-xl transition-all active:scale-95 ${
+              activeTab === 'consult'
+                ? 'text-emerald-600 dark:text-emerald-400 font-extrabold'
+                : 'text-slate-500 dark:text-slate-400 font-medium hover:text-slate-900'
+            }`}
+          >
+            <div className="relative">
+              <Search className={`w-5 h-5 ${activeTab === 'consult' ? 'stroke-[2.5]' : ''}`} />
+            </div>
+            <span className="text-[11px] mt-1 tracking-tight">Consulte Aqui</span>
+          </button>
+
+          {/* Tab Catálogo / Pedidos */}
           <button
             type="button"
             onClick={() => {
@@ -90,9 +109,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             }`}
           >
             <div className="relative">
-              <Search className={`w-5 h-5 ${activeTab === 'user' ? 'stroke-[2.5]' : ''}`} />
+              <Package className={`w-5 h-5 ${activeTab === 'user' ? 'stroke-[2.5]' : ''}`} />
             </div>
-            <span className="text-[11px] mt-1 tracking-tight">Estoque</span>
+            <span className="text-[11px] mt-1 tracking-tight">Fazer Pedido</span>
           </button>
 
           {/* Tab Pedidos / Meu Pedido (Com Badge de Volumes/Itens) */}

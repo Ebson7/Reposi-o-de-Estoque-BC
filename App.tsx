@@ -10,6 +10,7 @@ import { HelpModal } from './components/HelpModal';
 import { PhoneEmulatorShell } from './components/PhoneEmulatorShell';
 import { AdminWhatsAppAuthModal } from './components/AdminWhatsAppAuthModal';
 import { PWAInstallModal } from './components/PWAInstallModal';
+import { StockLookupPortal } from './components/StockLookupPortal';
 import { AppState, StockRequest, CatalogMeta, WhatsAppConfig, SecurityConfig, CreateOrderPayload } from './types';
 import { api } from './api';
 import { firebaseService, DEFAULT_SECURITY_CONFIG } from './firebaseService';
@@ -18,7 +19,7 @@ import { forceAppFullUpdate, checkForAppUpdate } from './pwaManager';
 import { KeyRound, X, ShieldAlert, Loader2, Bell, Sparkles, RefreshCw } from 'lucide-react';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'user' | 'requests' | 'admin'>('user');
+  const [activeTab, setActiveTab] = useState<'consult' | 'user' | 'requests' | 'admin'>('user');
   
   // Requisito estrito de segurança: ninguém entra logado. Sempre inicia com 'none', exigindo login ativo a cada abertura.
   const [authRole, setAuthRole] = useState<'none' | 'vendor' | 'admin'>('none');
@@ -284,9 +285,9 @@ export default function App() {
     }
   };
 
-  // Garante que o usuário padrão (vendor) permaneça estritamente na tela de Consulta
+  // Garante que o usuário padrão (vendor) permaneça estritamente nas telas de Consulta / Pedidos
   useEffect(() => {
-    if (authRole === 'vendor' && activeTab !== 'user') {
+    if (authRole === 'vendor' && activeTab !== 'user' && activeTab !== 'consult') {
       setActiveTab('user');
     }
   }, [authRole, activeTab]);
@@ -494,7 +495,12 @@ export default function App() {
         {/* Main Content Area */}
         <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-28 sm:pb-24">
         
-        {/* TAB 1: CONSULTA DE ESTOQUE (USUÁRIO / VENDEDOR) */}
+        {/* TAB 0: CONSULTE AQUI (SOMENTE CONSULTA DE ESTOQUE) */}
+        {activeTab === 'consult' && (
+          <StockLookupPortal lastUpdated={catalogMeta.lastUpdated} />
+        )}
+
+        {/* TAB 1: CONSULTA E PEDIDOS (USUÁRIO / VENDEDOR) */}
         {activeTab === 'user' && (
           <UserPortal
             requests={requests}
