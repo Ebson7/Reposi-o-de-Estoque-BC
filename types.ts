@@ -47,6 +47,9 @@ export interface StockRequest {
   pedidoId?: string; // Identificador agrupador do pedido (ex: PED-4921)
   pedidoNumero?: string;
   observacoesGeraisPedido?: string;
+  codigoCliente?: string;
+  nomeCliente?: string;
+  condicoesPagamento?: string;
   productId: string;
   productName: string;
   productCode: string;
@@ -90,6 +93,9 @@ export interface CreateOrderPayload {
   pedidoId?: string;
   pedidoNumero?: string;
   solicitante: string;
+  codigoCliente?: string;
+  nomeCliente?: string;
+  condicoesPagamento?: string;
   tipoGeral?: RequestType;
   observacoesGerais?: string;
   items: OrderItem[];
@@ -99,6 +105,9 @@ export interface GroupedOrder {
   pedidoId: string;
   pedidoNumero: string;
   solicitante: string;
+  codigoCliente?: string;
+  nomeCliente?: string;
+  condicoesPagamento?: string;
   dataSolicitacao: string;
   status: RequestStatus;
   observacoesGerais?: string;

@@ -29,7 +29,9 @@ import {
   Minus,
   CheckSquare,
   Square,
-  HelpCircle
+  HelpCircle,
+  CreditCard,
+  Hash
 } from 'lucide-react';
 import { Product, StockRequest, WhatsAppConfig, RequestType, UnitType, PaginatedProductsResponse, OrderItem, CreateOrderPayload } from '../types';
 import { api } from '../api';
@@ -51,6 +53,7 @@ interface UserPortalProps {
 }
 
 const UNIT_OPTIONS: UnitType[] = ['CX', 'UN', 'DP', 'PCT', 'PT', 'SC', 'FD'];
+const PAYMENT_PRESETS = ['À Vista', 'PIX', '7 DDL', '14 DDL', '21 DDL', '28 DDL', 'Boleto 14/28'];
 
 const SITUACAO_BADGES: Record<string, { label: string; color: string; border: string }> = {
   'PR': { label: 'Promoção', color: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300', border: 'border-emerald-200 dark:border-emerald-800' },
@@ -250,6 +253,12 @@ export const UserPortal: React.FC<UserPortalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [requestSuccess, setRequestSuccess] = useState(false);
   const [copiedMsg, setCopiedMsg] = useState(false);
+  const [showSingleClientModal, setShowSingleClientModal] = useState(false);
+  const [singleCodigoCliente, setSingleCodigoCliente] = useState('');
+  const [singleNomeCliente, setSingleNomeCliente] = useState('');
+  const [singleCondicoesPagamento, setSingleCondicoesPagamento] = useState('');
+  const [singleClientError, setSingleClientError] = useState('');
+  const [singleRequestError, setSingleRequestError] = useState('');
 
   // Keep solicitante synced with activeVendor
   useEffect(() => {
@@ -344,17 +353,50 @@ export const UserPortal: React.FC<UserPortalProps> = ({
     setIsValidadeCurta(prod.situacao === 'DV');
     setRequestSuccess(false);
     setCopiedMsg(false);
+    setShowSingleClientModal(false);
+    setSingleCodigoCliente('');
+    setSingleNomeCliente('');
+    setSingleCondicoesPagamento('');
+    setSingleClientError('');
+    setSingleRequestError('');
   };
 
-  // Submit Request
-  const handleSubmitRequest = async (e: React.FormEvent) => {
+  // Step 1: Open Client Data Pop-up before registering single request
+  const handleSubmitRequest = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedProduct || quantidade <= 0) return;
     if (!solicitante) {
-      alert("Por favor, selecione seu usuário/vendedor antes de enviar a solicitação.");
+      setSingleRequestError("Por favor, selecione seu usuário/vendedor antes de enviar a solicitação.");
+      return;
+    }
+    setSingleRequestError('');
+    setSingleClientError('');
+    setShowSingleClientModal(true);
+  };
+
+  // Step 2: Confirm Client Data and Submit Single Request
+  const handleConfirmSingleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedProduct || quantidade <= 0) return;
+
+    const cleanCodigo = singleCodigoCliente.trim();
+    const cleanNome = singleNomeCliente.trim();
+    const cleanCondicao = singleCondicoesPagamento.trim();
+
+    if (!cleanCodigo) {
+      setSingleClientError('Informe o Código do Cliente.');
+      return;
+    }
+    if (!cleanNome) {
+      setSingleClientError('Informe o Nome do Cliente.');
+      return;
+    }
+    if (!cleanCondicao) {
+      setSingleClientError('Informe as Condições de Pagamento.');
       return;
     }
 
+    setSingleClientError('');
     setIsSubmitting(true);
     try {
       await onSubmitRequest({
@@ -369,21 +411,20 @@ export const UserPortal: React.FC<UserPortalProps> = ({
         unidade,
         tipo,
         solicitante,
+        codigoCliente: cleanCodigo.toUpperCase(),
+        nomeCliente: cleanNome.toUpperCase(),
+        condicoesPagamento: cleanCondicao.toUpperCase(),
         observacoes: observacoes || '',
         isValidadeCurta,
         estoqueMarsilMomento: typeof selectedProduct.estoqueMarsil === 'number' ? selectedProduct.estoqueMarsil : 0,
         estoqueBoraceiaMomento: typeof selectedProduct.estoqueBoraceia === 'number' ? selectedProduct.estoqueBoraceia : 0
       });
 
+      setShowSingleClientModal(false);
       setRequestSuccess(true);
       onSelectVendor(solicitante);
-
-      setTimeout(() => {
-        setSelectedProduct(null);
-        setRequestSuccess(false);
-      }, 1500);
     } catch (err: any) {
-      alert(`Erro ao enviar solicitação: ${err.message || 'Falha de conexão'}`);
+      setSingleClientError(`Erro ao enviar solicitação: ${err.message || 'Falha de conexão'}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -398,6 +439,10 @@ export const UserPortal: React.FC<UserPortalProps> = ({
     const dateStr = `${day}/${month}/${year}`;
 
     const vendedorName = (solicitante || '').trim().toUpperCase();
+    const codCli = singleCodigoCliente.trim().toUpperCase();
+    const nomCli = singleNomeCliente.trim().toUpperCase();
+    const condPag = singleCondicoesPagamento.trim().toUpperCase();
+
     const rawUnit = String(unidade || 'CX');
     const unit = (rawUnit === 'Caixa' || rawUnit === 'CX') 
       ? 'CX' 
@@ -413,7 +458,14 @@ export const UserPortal: React.FC<UserPortalProps> = ({
 
     let msg = `📦 PEDIDO MARSIL\n`;
     msg += `📅 Data do Pedido: ${dateStr}\n`;
-    msg += `👤 Vendedor: ${vendedorName}\n\n`;
+    msg += `👤 Vendedor: ${vendedorName}\n`;
+    if (codCli || nomCli) {
+      msg += `🏢 Cliente: ${codCli}${codCli && nomCli ? ' - ' : ''}${nomCli}\n`;
+    }
+    if (condPag) {
+      msg += `💳 Cond. Pagamento: ${condPag}\n`;
+    }
+    msg += `\n`;
     msg += `QTD: ${quantidade} ${unit} - Cód: ${code} (${desc}) [${situacao}]\n\n`;
     msg += observacoes?.trim() ? observacoes.trim() : 'Pedido Extra Boracéia';
 
@@ -1309,11 +1361,50 @@ export const UserPortal: React.FC<UserPortalProps> = ({
                 />
               </div>
 
+              {singleRequestError && (
+                <div className="flex items-center space-x-2 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{singleRequestError}</span>
+                </div>
+              )}
+
               {requestSuccess ? (
-                <div className="bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-800 p-4 rounded-xl text-center space-y-1 text-emerald-800 dark:text-emerald-300">
-                  <CheckCircle2 className="w-8 h-8 mx-auto text-emerald-600" />
-                  <p className="font-bold text-sm">Solicitação registrada com sucesso!</p>
-                  <p className="text-xs">Sincronizada em tempo real com a administração.</p>
+                <div className="space-y-3">
+                  <div className="bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-800 p-4 rounded-xl text-center space-y-1.5 text-emerald-800 dark:text-emerald-300">
+                    <CheckCircle2 className="w-8 h-8 mx-auto text-emerald-600" />
+                    <p className="font-bold text-sm">Solicitação registrada com sucesso!</p>
+                    <p className="text-xs">Sincronizada em tempo real com a administração.</p>
+                    {(singleCodigoCliente || singleNomeCliente || singleCondicoesPagamento) && (
+                      <div className="mt-2 pt-2 border-t border-emerald-200/70 dark:border-emerald-800/60 text-xs text-slate-700 dark:text-slate-200 space-y-0.5">
+                        <p>
+                          <strong>Cliente:</strong> {singleCodigoCliente.toUpperCase()} - {singleNomeCliente.toUpperCase()}
+                        </p>
+                        <p>
+                          <strong>Pagamento:</strong> {singleCondicoesPagamento.toUpperCase()}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={copyModalMessage}
+                    className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center justify-center space-x-2 transition-colors shadow-sm"
+                  >
+                    {copiedMsg ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                    <span>{copiedMsg ? 'Texto Copiado para o WhatsApp!' : 'Copiar Pedido para o WhatsApp'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedProduct(null);
+                      setRequestSuccess(false);
+                    }}
+                    className="w-full py-2 px-4 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl transition-colors"
+                  >
+                    Fechar
+                  </button>
                 </div>
               ) : (
                 <div className="space-y-2.5 pt-2">
@@ -1339,6 +1430,142 @@ export const UserPortal: React.FC<UserPortalProps> = ({
 
             </form>
 
+          </div>
+        </div>
+      )}
+
+      {/* CLIENT DATA POP-UP MODAL FOR SINGLE-ITEM REQUEST */}
+      {selectedProduct && showSingleClientModal && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm animate-fade-in"
+          onClick={() => !isSubmitting && setShowSingleClientModal(false)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-blue-50/60 dark:bg-slate-800/60">
+              <div className="flex items-center space-x-3">
+                <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-md shadow-blue-500/20">
+                  <Building2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-slate-900 dark:text-white">
+                    Dados do Cliente
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Preencha para concluir a solicitação ({quantidade} {unidade})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => setShowSingleClientModal(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmSingleSubmit} className="p-4 sm:p-5 space-y-4">
+              {singleClientError && (
+                <div className="flex items-center space-x-2 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{singleClientError}</span>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center space-x-1.5">
+                  <Hash className="w-3.5 h-3.5 text-blue-500" />
+                  <span>Código do Cliente *</span>
+                </label>
+                <input
+                  type="text"
+                  autoFocus
+                  value={singleCodigoCliente}
+                  onChange={(e) => {
+                    setSingleCodigoCliente(e.target.value);
+                    if (singleClientError) setSingleClientError('');
+                  }}
+                  placeholder="Ex: 10452"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center space-x-1.5">
+                  <Building2 className="w-3.5 h-3.5 text-blue-500" />
+                  <span>Nome do Cliente *</span>
+                </label>
+                <input
+                  type="text"
+                  value={singleNomeCliente}
+                  onChange={(e) => {
+                    setSingleNomeCliente(e.target.value);
+                    if (singleClientError) setSingleClientError('');
+                  }}
+                  placeholder="Ex: Supermercado Boracéia Ltda"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center space-x-1.5">
+                  <CreditCard className="w-3.5 h-3.5 text-blue-500" />
+                  <span>Condições de Pagamento *</span>
+                </label>
+                <input
+                  type="text"
+                  value={singleCondicoesPagamento}
+                  onChange={(e) => {
+                    setSingleCondicoesPagamento(e.target.value);
+                    if (singleClientError) setSingleClientError('');
+                  }}
+                  placeholder="Ex: 28 DDL, Boleto 14/28, À Vista..."
+                  className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {PAYMENT_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        setSingleCondicoesPagamento(preset);
+                        if (singleClientError) setSingleClientError('');
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                        singleCondicoesPagamento.toUpperCase() === preset.toUpperCase()
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-blue-50 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => setShowSingleClientModal(false)}
+                  className="py-2.5 px-4 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs sm:text-sm rounded-xl transition-colors"
+                >
+                  Voltar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="flex-1 py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-xs sm:text-sm rounded-xl shadow-md shadow-emerald-600/20 flex items-center justify-center space-x-2 transition-all"
+                >
+                  {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                  <span>{isSubmitting ? 'Registrando...' : 'Confirmar e Registrar'}</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

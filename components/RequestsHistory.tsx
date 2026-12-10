@@ -17,7 +17,9 @@ import {
   List, 
   ChevronDown, 
   ChevronUp, 
-  AlertTriangle 
+  AlertTriangle,
+  Building2,
+  CreditCard
 } from 'lucide-react';
 
 interface RequestsHistoryProps {
@@ -34,6 +36,9 @@ interface OrderGroup {
   pedidoId: string;
   pedidoNumero: string;
   solicitante: string;
+  codigoCliente?: string;
+  nomeCliente?: string;
+  condicoesPagamento?: string;
   dataSolicitacao: string;
   tipoGeral?: string;
   observacoesGerais?: string;
@@ -65,7 +70,7 @@ export const RequestsHistory: React.FC<RequestsHistoryProps> = ({
       if (filterSolicitante && req.solicitante.toLowerCase() !== filterSolicitante.toLowerCase()) return false;
       if (searchTerm) {
         const term = searchTerm.toLowerCase();
-        const combined = `${req.pedidoNumero || ''} ${req.productCode} ${req.productName} ${req.productSabor} ${req.solicitante} ${req.observacoes || ''}`.toLowerCase();
+        const combined = `${req.pedidoNumero || ''} ${req.productCode} ${req.productName} ${req.productSabor} ${req.solicitante} ${req.codigoCliente || ''} ${req.nomeCliente || ''} ${req.condicoesPagamento || ''} ${req.observacoes || ''}`.toLowerCase();
         if (!combined.includes(term)) return false;
       }
       return true;
@@ -105,6 +110,9 @@ export const RequestsHistory: React.FC<RequestsHistoryProps> = ({
         pedidoId: first.pedidoId || first.id,
         pedidoNumero,
         solicitante: first.solicitante,
+        codigoCliente: first.codigoCliente,
+        nomeCliente: first.nomeCliente,
+        condicoesPagamento: first.condicoesPagamento,
         dataSolicitacao: first.dataSolicitacao,
         tipoGeral: first.tipo,
         observacoesGerais: first.observacoes,
@@ -155,9 +163,20 @@ export const RequestsHistory: React.FC<RequestsHistoryProps> = ({
     desc = desc.toUpperCase();
     const situacao = (req.productSituacao || 'NO').trim().toUpperCase();
 
+    const codCli = (req.codigoCliente || '').trim().toUpperCase();
+    const nomCli = (req.nomeCliente || '').trim().toUpperCase();
+    const condPag = (req.condicoesPagamento || '').trim().toUpperCase();
+
     let msg = `📦 PEDIDO MARSIL\n`;
     msg += `📅 Data do Pedido: ${dateStr}\n`;
-    msg += `👤 Vendedor: ${vendedorName}\n\n`;
+    msg += `👤 Vendedor: ${vendedorName}\n`;
+    if (codCli || nomCli) {
+      msg += `🏢 Cliente: ${codCli}${codCli && nomCli ? ' - ' : ''}${nomCli}\n`;
+    }
+    if (condPag) {
+      msg += `💳 Cond. Pagamento: ${condPag}\n`;
+    }
+    msg += `\n`;
     msg += `QTD: ${req.quantidade} ${unit} - Cód: ${code} (${desc}) [${situacao}]\n\n`;
     msg += req.observacoes?.trim() ? req.observacoes.trim() : 'Pedido Extra Boracéia';
 
@@ -175,10 +194,20 @@ export const RequestsHistory: React.FC<RequestsHistoryProps> = ({
     const dateStr = `${day}/${month}/${year}`;
 
     const vendedorName = (group.solicitante || '').trim().toUpperCase();
+    const codCli = (group.codigoCliente || '').trim().toUpperCase();
+    const nomCli = (group.nomeCliente || '').trim().toUpperCase();
+    const condPag = (group.condicoesPagamento || '').trim().toUpperCase();
 
     let msg = `📦 PEDIDO MARSIL\n`;
     msg += `📅 Data do Pedido: ${dateStr}\n`;
-    msg += `👤 Vendedor: ${vendedorName}\n\n`;
+    msg += `👤 Vendedor: ${vendedorName}\n`;
+    if (codCli || nomCli) {
+      msg += `🏢 Cliente: ${codCli}${codCli && nomCli ? ' - ' : ''}${nomCli}\n`;
+    }
+    if (condPag) {
+      msg += `💳 Cond. Pagamento: ${condPag}\n`;
+    }
+    msg += `\n`;
 
     group.items.forEach((item) => {
       const qtd = item.quantidade;
@@ -400,7 +429,7 @@ export const RequestsHistory: React.FC<RequestsHistoryProps> = ({
                           {group.totalVolumes} volumes
                         </span>
                       </div>
-                      <div className="flex items-center space-x-3 text-xs text-slate-500">
+                      <div className="flex items-center space-x-3 text-xs text-slate-500 flex-wrap gap-y-1">
                         <span>Vendedor: <strong className="text-slate-700 dark:text-slate-300">{group.solicitante}</strong></span>
                         <span>•</span>
                         <span className="flex items-center space-x-1">
@@ -428,6 +457,33 @@ export const RequestsHistory: React.FC<RequestsHistoryProps> = ({
                       </button>
                     </div>
                   </div>
+
+                  {/* Client & Payment Details Strip */}
+                  {(group.codigoCliente || group.nomeCliente || group.condicoesPagamento) && (
+                    <div className="px-4 py-2.5 bg-blue-50/50 dark:bg-blue-950/20 border-b border-blue-100 dark:border-blue-900/30 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+                      {(group.codigoCliente || group.nomeCliente) && (
+                        <div className="flex items-center space-x-1.5 text-slate-700 dark:text-slate-200">
+                          <Building2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                          <span className="text-slate-500 dark:text-slate-400">Cliente:</span>
+                          {group.codigoCliente && (
+                            <span className="font-mono font-bold text-blue-700 dark:text-blue-300 bg-blue-100/70 dark:bg-blue-900/50 px-1.5 py-0.5 rounded">
+                              {group.codigoCliente}
+                            </span>
+                          )}
+                          {group.nomeCliente && (
+                            <span className="font-bold">{group.nomeCliente}</span>
+                          )}
+                        </div>
+                      )}
+                      {group.condicoesPagamento && (
+                        <div className="flex items-center space-x-1.5 text-slate-700 dark:text-slate-200">
+                          <CreditCard className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          <span className="text-slate-500 dark:text-slate-400">Condição de Pagamento:</span>
+                          <span className="font-bold text-emerald-700 dark:text-emerald-300">{group.condicoesPagamento}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* Optional General Notes */}
                   {group.observacoesGerais && (
@@ -619,6 +675,30 @@ export const RequestsHistory: React.FC<RequestsHistoryProps> = ({
                     </span>
                   </div>
                 </div>
+
+                {(req.codigoCliente || req.nomeCliente || req.condicoesPagamento) && (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs bg-blue-50/60 dark:bg-blue-950/25 border border-blue-200/60 dark:border-blue-900/40 p-2.5 rounded-lg">
+                    {(req.codigoCliente || req.nomeCliente) && (
+                      <div className="flex items-center space-x-1.5 text-slate-700 dark:text-slate-200">
+                        <Building2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                        <span className="text-slate-500 dark:text-slate-400">Cliente:</span>
+                        {req.codigoCliente && (
+                          <span className="font-mono font-bold text-blue-700 dark:text-blue-300 bg-blue-100/70 dark:bg-blue-900/50 px-1.5 py-0.5 rounded">
+                            {req.codigoCliente}
+                          </span>
+                        )}
+                        {req.nomeCliente && <span className="font-bold">{req.nomeCliente}</span>}
+                      </div>
+                    )}
+                    {req.condicoesPagamento && (
+                      <div className="flex items-center space-x-1.5 text-slate-700 dark:text-slate-200">
+                        <CreditCard className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span className="text-slate-500 dark:text-slate-400">Pagamento:</span>
+                        <span className="font-bold text-emerald-700 dark:text-emerald-300">{req.condicoesPagamento}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {req.observacoes && (
                   <div className="text-xs text-slate-600 dark:text-slate-400 bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/50 dark:border-amber-900/30 p-2.5 rounded-lg">

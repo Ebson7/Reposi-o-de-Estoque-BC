@@ -32,7 +32,9 @@ import {
   Copy,
   Smartphone,
   Bell,
-  SendHorizontal
+  SendHorizontal,
+  Building2,
+  CreditCard
 } from 'lucide-react';
 import { StockRequest, WhatsAppConfig, SecurityConfig, CatalogMeta } from '../types';
 import { api } from '../api';
@@ -417,8 +419,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   // Copiar feedback ao vendedor para WhatsApp
   const handleCopyVendorReturn = (req: StockRequest) => {
     const statusText = req.status === 'Aprovado' ? '✅ APROVADA' : '❌ NÃO APROVADA';
+    const clientLine = (req.codigoCliente || req.nomeCliente)
+      ? `🏢 *Cliente:* ${req.codigoCliente || ''}${req.codigoCliente && req.nomeCliente ? ' - ' : ''}${req.nomeCliente || ''}\n`
+      : '';
+    const paymentLine = req.condicoesPagamento ? `💳 *Cond. Pagamento:* ${req.condicoesPagamento}\n` : '';
     const msg = `*RETORNO DE SOLICITAÇÃO - BORACÉIA*\n` +
       `Olá *${req.solicitante}*, sua solicitação para o item:\n` +
+      clientLine +
+      paymentLine +
       `📦 *${req.productName}* (Cód: ${req.productCode})\n` +
       `📊 *Quantidade:* ${req.quantidade} ${req.unidade}\n\n` +
       `📌 *Status:* ${statusText}\n` +
@@ -447,6 +455,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       pedidoId: string;
       pedidoNumero: string;
       solicitante: string;
+      codigoCliente?: string;
+      nomeCliente?: string;
+      condicoesPagamento?: string;
       dataSolicitacao: string;
       tipoGeral?: string;
       observacoesGerais?: string;
@@ -474,6 +485,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         pedidoId: first.pedidoId || first.id,
         pedidoNumero,
         solicitante: first.solicitante,
+        codigoCliente: first.codigoCliente,
+        nomeCliente: first.nomeCliente,
+        condicoesPagamento: first.condicoesPagamento,
         dataSolicitacao: first.dataSolicitacao,
         tipoGeral: first.tipo,
         observacoesGerais: first.observacoes,
@@ -524,6 +538,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     const statusText = group.status === 'Aprovado' ? '✅ APROVADO' : group.status === 'Recusado' ? '❌ NÃO APROVADO' : '📋 ' + group.status.toUpperCase();
     let msg = `*RETORNO DE PEDIDO DE ESTOQUE - BORACÉIA*\n`;
     msg += `Olá *${group.solicitante}*,\n`;
+    if (group.codigoCliente || group.nomeCliente) {
+      msg += `🏢 *Cliente:* ${group.codigoCliente || ''}${group.codigoCliente && group.nomeCliente ? ' - ' : ''}${group.nomeCliente || ''}\n`;
+    }
+    if (group.condicoesPagamento) {
+      msg += `💳 *Cond. Pagamento:* ${group.condicoesPagamento}\n`;
+    }
     msg += `Seu pedido está: *${statusText}*\n\n`;
     msg += `*Itens (${group.items.length} produtos / ${group.totalVolumes} volumes):*\n`;
     group.items.forEach((it, idx) => {
@@ -1044,6 +1064,31 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         </div>
                       </div>
 
+                      {/* Client & Payment Details Strip */}
+                      {(group.codigoCliente || group.nomeCliente || group.condicoesPagamento) && (
+                        <div className="px-4 py-2.5 bg-blue-50/50 dark:bg-blue-950/20 border-b border-blue-100 dark:border-blue-900/30 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+                          {(group.codigoCliente || group.nomeCliente) && (
+                            <div className="flex items-center space-x-1.5 text-slate-700 dark:text-slate-200">
+                              <Building2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                              <span className="text-slate-500 dark:text-slate-400">Cliente:</span>
+                              {group.codigoCliente && (
+                                <span className="font-mono font-bold text-blue-700 dark:text-blue-300 bg-blue-100/70 dark:bg-blue-900/50 px-1.5 py-0.5 rounded">
+                                  {group.codigoCliente}
+                                </span>
+                              )}
+                              {group.nomeCliente && <span className="font-bold">{group.nomeCliente}</span>}
+                            </div>
+                          )}
+                          {group.condicoesPagamento && (
+                            <div className="flex items-center space-x-1.5 text-slate-700 dark:text-slate-200">
+                              <CreditCard className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                              <span className="text-slate-500 dark:text-slate-400">Condição de Pagamento:</span>
+                              <span className="font-bold text-emerald-700 dark:text-emerald-300">{group.condicoesPagamento}</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                       {/* Optional General Notes */}
                       {group.observacoesGerais && (
                         <div className="px-4 py-2 bg-amber-50/50 dark:bg-amber-950/20 text-xs text-slate-700 dark:text-slate-300 border-b border-amber-100 dark:border-amber-900/30">
@@ -1278,6 +1323,30 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         </span>
                       </div>
                     </div>
+
+                    {(req.codigoCliente || req.nomeCliente || req.condicoesPagamento) && (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs bg-blue-50/60 dark:bg-blue-950/25 border border-blue-200/60 dark:border-blue-900/40 p-2.5 rounded-lg">
+                        {(req.codigoCliente || req.nomeCliente) && (
+                          <div className="flex items-center space-x-1.5 text-slate-700 dark:text-slate-200">
+                            <Building2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                            <span className="text-slate-500 dark:text-slate-400">Cliente:</span>
+                            {req.codigoCliente && (
+                              <span className="font-mono font-bold text-blue-700 dark:text-blue-300 bg-blue-100/70 dark:bg-blue-900/50 px-1.5 py-0.5 rounded">
+                                {req.codigoCliente}
+                              </span>
+                            )}
+                            {req.nomeCliente && <span className="font-bold">{req.nomeCliente}</span>}
+                          </div>
+                        )}
+                        {req.condicoesPagamento && (
+                          <div className="flex items-center space-x-1.5 text-slate-700 dark:text-slate-200">
+                            <CreditCard className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                            <span className="text-slate-500 dark:text-slate-400">Pagamento:</span>
+                            <span className="font-bold text-emerald-700 dark:text-emerald-300">{req.condicoesPagamento}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {req.observacoes && (
                       <div className="text-xs text-slate-600 dark:text-slate-400 bg-amber-50/70 dark:bg-amber-950/20 p-2.5 rounded-lg border border-amber-200/40">

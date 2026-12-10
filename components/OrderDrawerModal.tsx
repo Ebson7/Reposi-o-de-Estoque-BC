@@ -17,7 +17,10 @@ import {
   Clock, 
   ArrowRight,
   Package,
-  Loader2
+  Loader2,
+  Building2,
+  CreditCard,
+  Hash
 } from 'lucide-react';
 import { OrderItem, UnitType, RequestType, WhatsAppConfig, CreateOrderPayload, StockRequest } from '../types';
 import { Tooltip } from './Tooltip';
@@ -44,6 +47,8 @@ interface OrderDrawerModalProps {
 
 const UNIT_OPTIONS: UnitType[] = ['CX', 'UN', 'DP', 'PCT', 'PT', 'SC', 'FD'];
 
+const PAYMENT_PRESETS = ['À Vista', 'PIX', '7 DDL', '14 DDL', '21 DDL', '28 DDL', 'Boleto 14/28'];
+
 export const OrderDrawerModal: React.FC<OrderDrawerModalProps> = ({
   isOpen,
   onClose,
@@ -67,10 +72,22 @@ export const OrderDrawerModal: React.FC<OrderDrawerModalProps> = ({
   const [tipoGeral, setTipoGeral] = useState<RequestType>('Aposta na Venda');
   const [observacoesGerais, setObservacoesGerais] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Client Data Pop-up State (shown before order confirmation / success screen)
+  const [showClientModal, setShowClientModal] = useState(false);
+  const [codigoCliente, setCodigoCliente] = useState('');
+  const [nomeCliente, setNomeCliente] = useState('');
+  const [condicoesPagamento, setCondicoesPagamento] = useState('');
+  const [clientFormError, setClientFormError] = useState('');
+  const [drawerError, setDrawerError] = useState('');
+
   const [submittedOrderInfo, setSubmittedOrderInfo] = useState<{
     pedidoNumero: string;
     count: number;
     messageText: string;
+    codigoCliente: string;
+    nomeCliente: string;
+    condicoesPagamento: string;
   } | null>(null);
   const [copiedSuccess, setCopiedSuccess] = useState(false);
 
@@ -94,8 +111,8 @@ export const OrderDrawerModal: React.FC<OrderDrawerModalProps> = ({
     });
   };
 
-  // Build formatted WhatsApp message (compact reduced format)
-  const buildWhatsAppMessage = (): string => {
+  // Build formatted WhatsApp message (including client info and ordered items)
+  const buildWhatsAppMessage = (clientInfo: { codigoCliente: string; nomeCliente: string; condicoesPagamento: string }): string => {
     const today = new Date();
     const day = String(today.getDate()).padStart(2, '0');
     const month = String(today.getMonth() + 1).padStart(2, '0');
@@ -103,10 +120,20 @@ export const OrderDrawerModal: React.FC<OrderDrawerModalProps> = ({
     const dateStr = `${day}/${month}/${year}`;
 
     const vendedorName = (solicitante || '').trim().toUpperCase();
+    const codCli = clientInfo.codigoCliente.trim().toUpperCase();
+    const nomCli = clientInfo.nomeCliente.trim().toUpperCase();
+    const condPag = clientInfo.condicoesPagamento.trim().toUpperCase();
 
     let msg = `📦 PEDIDO MARSIL\n`;
     msg += `📅 Data do Pedido: ${dateStr}\n`;
-    msg += `👤 Vendedor: ${vendedorName}\n\n`;
+    msg += `👤 Vendedor: ${vendedorName}\n`;
+    if (codCli || nomCli) {
+      msg += `🏢 Cliente: ${codCli}${codCli && nomCli ? ' - ' : ''}${nomCli}\n`;
+    }
+    if (condPag) {
+      msg += `💳 Cond. Pagamento: ${condPag}\n`;
+    }
+    msg += `\n`;
 
     orderItems.forEach((item) => {
       const qtd = item.quantidade;
@@ -135,22 +162,56 @@ export const OrderDrawerModal: React.FC<OrderDrawerModalProps> = ({
     return msg;
   };
 
-  // Submit Order
-  const handleConfirmSubmit = async () => {
+  // Step 1: Open Client Data Pop-up before final submission
+  const handleOpenClientStep = () => {
     if (orderItems.length === 0) return;
     if (!solicitante) {
-      alert("Por favor, selecione o solicitante/vendedor.");
+      setDrawerError('Por favor, selecione o vendedor / solicitante antes de finalizar.');
+      return;
+    }
+    setDrawerError('');
+    setClientFormError('');
+    setShowClientModal(true);
+  };
+
+  // Step 2: Confirm Client Data and Submit Order
+  const handleConfirmSubmit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (orderItems.length === 0) return;
+
+    const cleanCodigo = codigoCliente.trim();
+    const cleanNome = nomeCliente.trim();
+    const cleanCondicao = condicoesPagamento.trim();
+
+    if (!cleanCodigo) {
+      setClientFormError('Informe o Código do Cliente.');
+      return;
+    }
+    if (!cleanNome) {
+      setClientFormError('Informe o Nome do Cliente.');
+      return;
+    }
+    if (!cleanCondicao) {
+      setClientFormError('Informe as Condições de Pagamento.');
       return;
     }
 
+    setClientFormError('');
     setIsSubmitting(true);
     try {
       const generatedOrderNum = `PED-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
-      const messageText = buildWhatsAppMessage();
+      const messageText = buildWhatsAppMessage({
+        codigoCliente: cleanCodigo,
+        nomeCliente: cleanNome,
+        condicoesPagamento: cleanCondicao
+      });
 
       const payload: CreateOrderPayload = {
         pedidoNumero: generatedOrderNum,
         solicitante,
+        codigoCliente: cleanCodigo.toUpperCase(),
+        nomeCliente: cleanNome.toUpperCase(),
+        condicoesPagamento: cleanCondicao.toUpperCase(),
         tipoGeral,
         observacoesGerais: observacoesGerais.trim(),
         items: orderItems.map(item => ({
@@ -175,16 +236,24 @@ export const OrderDrawerModal: React.FC<OrderDrawerModalProps> = ({
       await onSubmitOrder(payload, false);
       onSelectVendor(solicitante);
 
+      setShowClientModal(false);
       setSubmittedOrderInfo({
         pedidoNumero: generatedOrderNum,
         count: orderItems.length,
-        messageText
+        messageText,
+        codigoCliente: cleanCodigo.toUpperCase(),
+        nomeCliente: cleanNome.toUpperCase(),
+        condicoesPagamento: cleanCondicao.toUpperCase()
       });
 
-      // Clear local cart
+      // Clear local cart and client inputs for next order
       onClearOrder();
+      setCodigoCliente('');
+      setNomeCliente('');
+      setCondicoesPagamento('');
+      setObservacoesGerais('');
     } catch (err: any) {
-      alert(`Erro ao registrar pedido: ${err.message || 'Falha de conexão'}`);
+      setClientFormError(`Erro ao registrar pedido: ${err.message || 'Falha de conexão'}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -219,6 +288,16 @@ export const OrderDrawerModal: React.FC<OrderDrawerModalProps> = ({
               <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
                 Os <strong>{submittedOrderInfo.count} itens</strong> foram gravados com o mesmo código de pedido no servidor e já aparecem em tempo real no painel administrativo e em "Minhas Solicitações".
               </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <span className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold">
+                  <Building2 className="w-3.5 h-3.5 text-blue-500" />
+                  <span>{submittedOrderInfo.codigoCliente} - {submittedOrderInfo.nomeCliente}</span>
+                </span>
+                <span className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 text-xs font-bold">
+                  <CreditCard className="w-3.5 h-3.5" />
+                  <span>{submittedOrderInfo.condicoesPagamento}</span>
+                </span>
+              </div>
             </div>
 
             {/* WhatsApp Card Box */}
@@ -327,6 +406,7 @@ export const OrderDrawerModal: React.FC<OrderDrawerModalProps> = ({
                     onChange={(e) => {
                       setSolicitante(e.target.value);
                       onSelectVendor(e.target.value);
+                      if (e.target.value) setDrawerError('');
                     }}
                     className={`w-full px-3 py-2 bg-white dark:bg-slate-800 border rounded-xl text-xs font-bold text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 ${
                       !solicitante ? 'border-amber-400 dark:border-amber-500 ring-1 ring-amber-400' : 'border-slate-200 dark:border-slate-700'
@@ -532,6 +612,13 @@ export const OrderDrawerModal: React.FC<OrderDrawerModalProps> = ({
 
             {/* MODAL FOOTER */}
             <div className="p-4 sm:p-5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/90 space-y-3">
+              {drawerError && (
+                <div className="flex items-center space-x-2 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{drawerError}</span>
+                </div>
+              )}
+
               {/* Totals Summary */}
               <div className="flex items-center justify-between text-xs sm:text-sm">
                 <span className="text-slate-500 font-medium">Resumo do Pedido:</span>
@@ -545,7 +632,7 @@ export const OrderDrawerModal: React.FC<OrderDrawerModalProps> = ({
                 <button
                   type="button"
                   disabled={orderItems.length === 0 || isSubmitting}
-                  onClick={() => handleConfirmSubmit()}
+                  onClick={handleOpenClientStep}
                   className="flex-1 py-3 px-4 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold text-xs sm:text-sm rounded-xl shadow-md shadow-blue-600/20 flex items-center justify-center space-x-2 transition-all"
                 >
                   {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
@@ -565,6 +652,144 @@ export const OrderDrawerModal: React.FC<OrderDrawerModalProps> = ({
         )}
 
       </div>
+
+      {/* CLIENT DATA POP-UP MODAL (BEFORE REGISTERING ORDER & SUCCESS SCREEN) */}
+      {showClientModal && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm animate-fade-in"
+          onClick={() => !isSubmitting && setShowClientModal(false)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Pop-up Header */}
+            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-blue-50/60 dark:bg-slate-800/60">
+              <div className="flex items-center space-x-3">
+                <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-md shadow-blue-500/20">
+                  <Building2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-slate-900 dark:text-white">
+                    Dados do Cliente
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Preencha para concluir o pedido ({totals.totalItens} {totals.totalItens === 1 ? 'item' : 'itens'})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => setShowClientModal(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Pop-up Form */}
+            <form onSubmit={handleConfirmSubmit} className="p-4 sm:p-5 space-y-4">
+              {clientFormError && (
+                <div className="flex items-center space-x-2 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{clientFormError}</span>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center space-x-1.5">
+                  <Hash className="w-3.5 h-3.5 text-blue-500" />
+                  <span>Código do Cliente *</span>
+                </label>
+                <input
+                  type="text"
+                  autoFocus
+                  value={codigoCliente}
+                  onChange={(e) => {
+                    setCodigoCliente(e.target.value);
+                    if (clientFormError) setClientFormError('');
+                  }}
+                  placeholder="Ex: 10452"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center space-x-1.5">
+                  <Building2 className="w-3.5 h-3.5 text-blue-500" />
+                  <span>Nome do Cliente *</span>
+                </label>
+                <input
+                  type="text"
+                  value={nomeCliente}
+                  onChange={(e) => {
+                    setNomeCliente(e.target.value);
+                    if (clientFormError) setClientFormError('');
+                  }}
+                  placeholder="Ex: Supermercado Boracéia Ltda"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center space-x-1.5">
+                  <CreditCard className="w-3.5 h-3.5 text-blue-500" />
+                  <span>Condições de Pagamento *</span>
+                </label>
+                <input
+                  type="text"
+                  value={condicoesPagamento}
+                  onChange={(e) => {
+                    setCondicoesPagamento(e.target.value);
+                    if (clientFormError) setClientFormError('');
+                  }}
+                  placeholder="Ex: 28 DDL, Boleto 14/28, À Vista..."
+                  className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {PAYMENT_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        setCondicoesPagamento(preset);
+                        if (clientFormError) setClientFormError('');
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                        condicoesPagamento.toUpperCase() === preset.toUpperCase()
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-blue-50 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => setShowClientModal(false)}
+                  className="py-2.5 px-4 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs sm:text-sm rounded-xl transition-colors"
+                >
+                  Voltar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="flex-1 py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-xs sm:text-sm rounded-xl shadow-md shadow-emerald-600/20 flex items-center justify-center space-x-2 transition-all"
+                >
+                  {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                  <span>{isSubmitting ? 'Registrando Pedido...' : 'Confirmar e Registrar Pedido'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
