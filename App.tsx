@@ -19,9 +19,8 @@ import { forceAppFullUpdate, checkForAppUpdate } from './pwaManager';
 import { KeyRound, X, ShieldAlert, Loader2, Bell, Sparkles, RefreshCw } from 'lucide-react';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'consult' | 'user' | 'requests' | 'admin'>('user');
+  const [activeTab, setActiveTab] = useState<'consult' | 'user' | 'requests' | 'admin'>('consult');
   
-  // Requisito estrito de segurança: ninguém entra logado. Sempre inicia com 'none', exigindo login ativo a cada abertura.
   const [authRole, setAuthRole] = useState<'none' | 'vendor' | 'admin'>('none');
 
   const [securityConfig, setSecurityConfig] = useState<SecurityConfig>(DEFAULT_SECURITY_CONFIG);
@@ -59,6 +58,7 @@ export default function App() {
 
   // Login Modal
   const [showLoginModal, setShowLoginModal] = useState(false);
+  const [loginInitialRole, setLoginInitialRole] = useState<'vendor' | 'admin'>('vendor');
 
   // Help Modal
   const [isHelpOpen, setIsHelpOpen] = useState(false);
@@ -285,9 +285,11 @@ export default function App() {
     }
   };
 
-  // Garante que o usuário padrão (vendor) permaneça estritamente nas telas de Consulta / Pedidos
+  // Garante restrições de abas conforme nível de acesso
   useEffect(() => {
-    if (authRole === 'vendor' && activeTab !== 'user' && activeTab !== 'consult') {
+    if (authRole === 'none' && activeTab !== 'consult') {
+      setActiveTab('consult');
+    } else if (authRole === 'vendor' && activeTab !== 'user' && activeTab !== 'consult') {
       setActiveTab('user');
     }
   }, [authRole, activeTab]);
@@ -370,31 +372,13 @@ export default function App() {
     setAuthRole('none');
     localStorage.removeItem('marsil_auth_role');
     sessionStorage.removeItem('marsil_auth_role');
-    setActiveTab('user');
+    setActiveTab('consult');
   };
 
-  // Se o usuário ainda não autenticou (authRole === 'none'), exibe a tela de login com senha de Usuário e Admin
-  // Ninguém entra logado por padrão - sempre é necessário fazer o login
-  if (authRole === 'none') {
-    return (
-      <div className={isDarkMode ? 'dark' : ''}>
-        <LoginGate
-          securityConfig={securityConfig}
-          whatsappConfig={whatsappConfig}
-          onLoginSuccess={(role) => {
-            setAuthRole(role);
-            // Regra estrita de segurança: NÃO persiste em localStorage para garantir que ninguém entre logado
-            if (role === 'admin') {
-              setActiveTab('admin');
-            } else {
-              setActiveTab('user');
-            }
-          }}
-          isDarkMode={isDarkMode}
-        />
-      </div>
-    );
-  }
+  const handleOpenLoginModal = (role: 'vendor' | 'admin' = 'vendor') => {
+    setLoginInitialRole(role);
+    setShowLoginModal(true);
+  };
 
   return (
     <PhoneEmulatorShell
@@ -409,9 +393,7 @@ export default function App() {
           activeTab={activeTab}
           setActiveTab={setActiveTab}
           authRole={authRole}
-          onOpenLogin={() => {
-            setShowLoginModal(true);
-          }}
+          onOpenLogin={handleOpenLoginModal}
           onLogout={handleLogout}
           isDarkMode={isDarkMode}
           setIsDarkMode={setIsDarkMode}
@@ -474,7 +456,7 @@ export default function App() {
             <div className="flex items-center space-x-2">
               <button
                 onClick={() => {
-                  setActiveTab('user');
+                  setActiveTab(authRole === 'none' ? 'consult' : 'user');
                   setPushBanner(null);
                   window.dispatchEvent(new CustomEvent('marsil_catalog_refreshed'));
                 }}
@@ -603,9 +585,7 @@ export default function App() {
           activeTab={activeTab}
           setActiveTab={setActiveTab}
           authRole={authRole}
-          onOpenLogin={() => {
-            setShowLoginModal(true);
-          }}
+          onOpenLogin={handleOpenLoginModal}
           pendingRequestsCount={requests.filter(r => r.status === 'Pendente').length}
           onOpenHelp={() => setIsHelpOpen(true)}
         />
@@ -613,9 +593,29 @@ export default function App() {
         {/* Indicador de Status Offline / Reconexão */}
         <OfflineIndicator />
 
-        {/* Admin WhatsApp 2-Step Auth Modal */}
+        {/* Login Modal (para Visitante entrar como Usuário ou Admin) */}
+        {showLoginModal && authRole === 'none' && (
+          <LoginGate
+            securityConfig={securityConfig}
+            whatsappConfig={whatsappConfig}
+            initialRole={loginInitialRole}
+            onClose={() => setShowLoginModal(false)}
+            onLoginSuccess={(role) => {
+              setAuthRole(role);
+              setShowLoginModal(false);
+              if (role === 'admin') {
+                setActiveTab('admin');
+              } else {
+                setActiveTab('user');
+              }
+            }}
+            isDarkMode={isDarkMode}
+          />
+        )}
+
+        {/* Admin WhatsApp 2-Step Auth Modal (quando já logado como Usuário) */}
         <AdminWhatsAppAuthModal
-          isOpen={showLoginModal}
+          isOpen={showLoginModal && authRole !== 'none'}
           onClose={() => setShowLoginModal(false)}
           onSuccess={() => {
             setAuthRole('admin');

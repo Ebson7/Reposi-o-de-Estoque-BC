@@ -6,7 +6,7 @@ interface MobileBottomNavProps {
   activeTab: 'consult' | 'user' | 'requests' | 'admin';
   setActiveTab: (tab: 'consult' | 'user' | 'requests' | 'admin') => void;
   authRole: 'none' | 'vendor' | 'admin';
-  onOpenLogin: (role: 'admin') => void;
+  onOpenLogin: (role: 'vendor' | 'admin') => void;
   pendingRequestsCount: number;
   onOpenHelp?: () => void;
   onOpenCart?: () => void;
@@ -99,8 +99,12 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           <button
             type="button"
             onClick={() => {
-              setActiveTab('user');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              if (authRole === 'none') {
+                onOpenLogin('vendor');
+              } else {
+                setActiveTab('user');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }
             }}
             className={`flex flex-col items-center justify-center flex-1 py-1 rounded-xl transition-all active:scale-95 ${
               activeTab === 'user'
@@ -135,7 +139,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               </div>
               <span className="text-[11px] mt-1 tracking-tight">Pedidos</span>
             </button>
-          ) : (
+          ) : authRole === 'vendor' ? (
             <button
               type="button"
               onClick={handleCartClick}
@@ -151,7 +155,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               </div>
               <span className="text-[11px] mt-1 tracking-tight font-bold">Meu Pedido</span>
             </button>
-          )}
+          ) : null}
 
           {/* Tab Como Usar / Dicas */}
           {onOpenHelp && (

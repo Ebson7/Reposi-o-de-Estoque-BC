@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Package, KeyRound, ShieldCheck, User, Eye, EyeOff, Lock, ArrowRight, AlertCircle, MessageCircle, ExternalLink, RefreshCw, Check } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Package, KeyRound, ShieldCheck, User, Eye, EyeOff, Lock, ArrowRight, AlertCircle, MessageCircle, ExternalLink, RefreshCw, Check, X } from 'lucide-react';
 import { SecurityConfig, WhatsAppConfig, AdminAuthChallenge } from '../types';
 import { api } from '../api';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -10,18 +10,29 @@ interface LoginGateProps {
   whatsappConfig?: WhatsAppConfig;
   onLoginSuccess: (role: 'vendor' | 'admin') => void;
   isDarkMode: boolean;
+  initialRole?: 'vendor' | 'admin';
+  onClose?: () => void;
 }
 
 export const LoginGate: React.FC<LoginGateProps> = ({
   securityConfig,
   whatsappConfig,
   onLoginSuccess,
-  isDarkMode
+  isDarkMode,
+  initialRole = 'vendor',
+  onClose
 }) => {
-  const [selectedRole, setSelectedRole] = useState<'vendor' | 'admin'>('vendor');
+  const [selectedRole, setSelectedRole] = useState<'vendor' | 'admin'>(initialRole);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    setSelectedRole(initialRole);
+    setAdminStep('password');
+    setErrorMsg('');
+    setPassword('');
+  }, [initialRole]);
 
   // Estados específicos para o fluxo de aprovação Admin em 2 etapas via WhatsApp
   const [adminStep, setAdminStep] = useState<'password' | 'whatsapp_otp'>('password');
@@ -150,17 +161,40 @@ _Se você autoriza este acesso, informe o código acima ao solicitante para libe
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-100 to-slate-200 dark:from-slate-950 dark:to-slate-900 flex flex-col justify-center items-center px-4 py-8">
-      
+    <div
+      className={
+        onClose
+          ? 'fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm overflow-y-auto flex flex-col justify-center items-center px-4 py-8 animate-fade-in'
+          : 'min-h-screen bg-gradient-to-b from-slate-100 to-slate-200 dark:from-slate-950 dark:to-slate-900 flex flex-col justify-center items-center px-4 py-8'
+      }
+      onClick={() => onClose && onClose()}
+    >
+      <div
+        className="w-full max-w-md flex flex-col items-center"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {onClose && (
+          <div className="w-full flex justify-end mb-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-xl bg-white/90 dark:bg-slate-800/90 hover:bg-white text-slate-700 dark:text-slate-200 text-xs font-bold shadow-md border border-slate-200 dark:border-slate-700 transition-colors"
+            >
+              <X className="w-4 h-4" />
+              <span>Voltar para Consulta</span>
+            </button>
+          </div>
+        )}
+
       {/* Brand Header */}
-      <div className="text-center mb-8 animate-fade-in">
+      <div className="text-center mb-6 animate-fade-in">
         <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-tr from-slate-900 via-blue-800 to-blue-600 dark:from-blue-600 dark:to-indigo-600 text-white shadow-xl shadow-blue-500/20 mb-4 ring-4 ring-white dark:ring-slate-800">
           <Package className="w-8 h-8" />
         </div>
-        <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 dark:text-white">
-          MARSIL <span className="text-blue-600 dark:text-blue-400 font-extrabold">•</span> BORACÉIA
+        <h1 className={`text-2xl sm:text-3xl font-black tracking-tight ${onClose ? 'text-white' : 'text-slate-900 dark:text-white'}`}>
+          MARSIL <span className="text-blue-500 dark:text-blue-400 font-extrabold">•</span> BORACÉIA
         </h1>
-        <p className="text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-400 mt-1">
+        <p className={`text-xs sm:text-sm font-medium mt-1 ${onClose ? 'text-slate-300' : 'text-slate-600 dark:text-slate-400'}`}>
           Sistema de Gestão & Consulta de Estoque Multiunidades
         </p>
       </div>
@@ -412,18 +446,21 @@ _Se você autoriza este acesso, informe o código acima ao solicitante para libe
       </div>
 
       {/* Botão de Instalar App no Login */}
-      <div className="mt-4 flex justify-center">
-        <PWAInstallButton variant="pill" />
-      </div>
+      {!onClose && (
+        <div className="mt-4 flex justify-center">
+          <PWAInstallButton variant="pill" />
+        </div>
+      )}
 
       {/* Footer info */}
-      <div className="mt-6 text-center text-xs text-slate-500 dark:text-slate-400">
+      <div className={`mt-6 text-center text-xs ${onClose ? 'text-slate-400' : 'text-slate-500 dark:text-slate-400'}`}>
         <p>Marsil & Boracéia • Distribuição de Alimentos</p>
       </div>
 
       {/* Pop-up de Instalação PWA */}
-      <PWAInstallModal autoPromptDelay={2000} />
+      {!onClose && <PWAInstallModal autoPromptDelay={2000} />}
 
+      </div>
     </div>
   );
 };
