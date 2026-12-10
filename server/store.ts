@@ -237,6 +237,16 @@ class CentralStore {
     }
   }
 
+  private isRemoteNewer(remoteIso?: string, localIso?: string): boolean {
+    if (!remoteIso) return false;
+    if (!localIso) return true;
+    const remoteTime = new Date(remoteIso).getTime();
+    const localTime = new Date(localIso).getTime();
+    if (isNaN(remoteTime)) return false;
+    if (isNaN(localTime)) return true;
+    return remoteTime > localTime;
+  }
+
   private initFirestore(): void {
     try {
       const configPath = path.join(process.cwd(), 'firebase-applet-config.json');
@@ -254,7 +264,7 @@ class CentralStore {
           onSnapshot(metaRef, (snap) => {
             if (snap.exists()) {
               const remote = snap.data() as CatalogMeta;
-              if (remote.lastUpdated && remote.lastUpdated !== this.catalogMeta?.lastUpdated) {
+              if (this.products.length <= 10 || this.isRemoteNewer(remote.lastUpdated, this.catalogMeta?.lastUpdated)) {
                 console.log(`[Store] Notificação instantânea do Firestore: novo catálogo disponível (${remote.lastUpdated}). Sincronizando...`);
                 this.syncWithFirestore(true).catch(() => {});
               }
@@ -291,7 +301,8 @@ class CentralStore {
       const remoteLastUpdated = remoteMeta.lastUpdated || '';
       const localLastUpdated = this.catalogMeta?.lastUpdated || '';
 
-      const shouldSync = force || this.products.length <= 10 || (remoteLastUpdated && remoteLastUpdated !== localLastUpdated);
+      const remoteIsNewer = this.isRemoteNewer(remoteLastUpdated, localLastUpdated);
+      const shouldSync = this.products.length <= 10 || remoteIsNewer || (force && remoteIsNewer);
 
       if (shouldSync) {
         console.log(`[Store] Sincronizando catálogo do Firestore (Remoto: ${remoteMeta.totalProducts} produtos, Atualizado em: ${remoteLastUpdated})...`);
@@ -513,6 +524,27 @@ class CentralStore {
       }
     } catch (err) {
       console.warn("[Database] Erro ao ler catalog-snapshot.json:", err);
+    }
+
+    // Fallback 2: carregar diretamente a planilha CSV salva nos assets do projeto
+    try {
+      const embeddedCsvFile = path.join(process.cwd(), 'public', 'assets', 'aistudio', 'Consulta_Estoque_Borac_ia_e81eafde.csv');
+      if (fs.existsSync(embeddedCsvFile)) {
+        const buffer = fs.readFileSync(embeddedCsvFile);
+        let csvText = buffer.toString('utf-8');
+        if (csvText.includes('\uFFFD')) {
+          csvText = new TextDecoder('windows-1252').decode(buffer);
+        }
+        this.vendedores = [...DEFAULT_VENDEDORES].sort();
+        this.requests = [];
+        const res = this.parseAndImportBatch(csvText, 'Consulta Estoque Boracéia.csv', { skipFirestoreSync: true });
+        if (res.count > 10) {
+          console.log(`[Database] Carregados ${res.count} produtos diretamente do CSV salvo na aplicação.`);
+          return;
+        }
+      }
+    } catch (err) {
+      console.warn("[Database] Erro ao ler CSV salvo em assets:", err);
     }
 
     // Inicialização com dados padrão
@@ -739,7 +771,11 @@ class CentralStore {
   }
 
   // Processamento de Carga em Lote (CSV / TSV / Excel / Texto bruto)
-  public parseAndImportBatch(inputData: string, sourceName: string = "Upload em Lote"): { count: number; meta: CatalogMeta } {
+  public parseAndImportBatch(
+    inputData: string,
+    sourceName: string = "Upload em Lote",
+    options?: { skipFirestoreSync?: boolean }
+  ): { count: number; meta: CatalogMeta } {
     if (!inputData || inputData.trim().length === 0) {
       throw new Error("Arquivo ou texto em lote está vazio.");
     }
@@ -1003,10 +1039,12 @@ class CentralStore {
     this.products = newProducts;
     this.refreshCatalogMeta(sourceName);
     this.saveToDisk();
-    // Persiste instantaneamente no Firestore
-    this.saveCatalogToFirestore().catch((err) => {
-      console.warn('[Batch Import] Aviso ao persistir catálogo no Firestore:', err.message);
-    });
+    if (!options?.skipFirestoreSync) {
+      // Persiste instantaneamente no Firestore
+      this.saveCatalogToFirestore().catch((err) => {
+        console.warn('[Batch Import] Aviso ao persistir catálogo no Firestore:', err.message);
+      });
+    }
 
     // Notificar clientes em tempo real via SSE
     this.broadcast('catalog_updated', {
@@ -1021,7 +1059,11 @@ class CentralStore {
   }
 
   // Importação direta de lista de produtos já estruturada
-  public importParsedProducts(items: Product[], sourceName: string = "Upload Direto"): { count: number; meta: CatalogMeta } {
+  public importParsedProducts(
+    items: Product[],
+    sourceName: string = "Upload Direto",
+    options?: { skipFirestoreSync?: boolean }
+  ): { count: number; meta: CatalogMeta } {
     if (!items || !Array.isArray(items) || items.length === 0) {
       throw new Error("Nenhum item fornecido para importação.");
     }
@@ -1033,10 +1075,12 @@ class CentralStore {
 
     this.refreshCatalogMeta(sourceName);
     this.saveToDisk();
-    // Persiste instantaneamente no Firestore
-    this.saveCatalogToFirestore().catch((err) => {
-      console.warn('[Batch Import Direct] Aviso ao persistir catálogo no Firestore:', err.message);
-    });
+    if (!options?.skipFirestoreSync) {
+      // Persiste instantaneamente no Firestore
+      this.saveCatalogToFirestore().catch((err) => {
+        console.warn('[Batch Import Direct] Aviso ao persistir catálogo no Firestore:', err.message);
+      });
+    }
 
     this.broadcast('catalog_updated', {
       meta: this.catalogMeta,

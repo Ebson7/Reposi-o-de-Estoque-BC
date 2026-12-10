@@ -154,10 +154,12 @@ async function startServer() {
       let content = "";
       let sourceName = "Upload de Arquivo";
 
+      const skipFirestoreSync = Boolean(req.body?.skipFirestoreSync);
+
       if (req.body && Array.isArray(req.body.items) && req.body.items.length > 0) {
         if (req.body.sourceName) sourceName = req.body.sourceName;
         console.log(`[API Batch] Processando lista estruturada com ${req.body.items.length} itens...`);
-        const result = store.importParsedProducts(req.body.items, sourceName);
+        const result = store.importParsedProducts(req.body.items, sourceName, { skipFirestoreSync });
         res.json({
           success: true,
           message: `${result.count} produtos importados e sincronizados com sucesso no servidor!`,
@@ -180,7 +182,7 @@ async function startServer() {
       }
 
       console.log(`[API Batch] Processando carga em lote (${Math.round(content.length / 1024)} KB)...`);
-      const result = store.parseAndImportBatch(content, sourceName);
+      const result = store.parseAndImportBatch(content, sourceName, { skipFirestoreSync });
       res.json({
         success: true,
         message: `${result.count} produtos importados e sincronizados com sucesso no servidor!`,

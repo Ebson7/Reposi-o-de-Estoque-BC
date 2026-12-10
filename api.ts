@@ -62,19 +62,32 @@ export const api = {
     const localMeta = await localCatalogService.getMeta();
     const localProds = await localCatalogService.getProducts();
 
+    const isNewerTimestamp = (candidateIso?: string, baselineIso?: string): boolean => {
+      if (!candidateIso) return false;
+      if (!baselineIso) return true;
+      const cTime = new Date(candidateIso).getTime();
+      const bTime = new Date(baselineIso).getTime();
+      if (isNaN(cTime)) return false;
+      if (isNaN(bTime)) return true;
+      return cTime > bTime;
+    };
+
     const serverMeta: CatalogMeta | null = (serverRes?.catalogMeta && serverRes.catalogMeta.totalProducts > 0)
       ? serverRes.catalogMeta
       : null;
 
-    const latestMeta = (firestoreMeta && (!serverMeta || new Date(firestoreMeta.lastUpdated).getTime() >= new Date(serverMeta.lastUpdated || 0).getTime()))
-      ? firestoreMeta
-      : (serverMeta || (localMeta && localMeta.totalProducts > 0 ? localMeta : null) || DEFAULT_CATALOG_META);
+    let latestMeta: CatalogMeta = serverMeta || (localMeta && localMeta.totalProducts > 0 ? localMeta : null) || DEFAULT_CATALOG_META;
+    if (firestoreMeta && (latestMeta.totalProducts <= 10 || isNewerTimestamp(firestoreMeta.lastUpdated, latestMeta.lastUpdated))) {
+      latestMeta = firestoreMeta;
+    }
+    if (localMeta && localMeta.totalProducts > 10 && isNewerTimestamp(localMeta.lastUpdated, latestMeta.lastUpdated)) {
+      latestMeta = localMeta;
+    }
 
     // Se o dispositivo novo (Edge, Firefox, anônimo) ainda não tem os produtos locais ou está desatualizado, sincroniza
     const needsSync = localProds.length <= 10 || (
       latestMeta.totalProducts > 0 &&
-      latestMeta.lastUpdated &&
-      latestMeta.lastUpdated !== localMeta?.lastUpdated
+      isNewerTimestamp(latestMeta.lastUpdated, localMeta?.lastUpdated)
     );
 
     if (needsSync) {
@@ -106,6 +119,18 @@ export const api = {
       const localMeta = await localCatalogService.getMeta();
       const localProds = await localCatalogService.getProducts();
 
+      const shouldApplyRemote = (remoteMeta: CatalogMeta, remoteCount: number): boolean => {
+        if (localProds.length <= 10) return remoteCount > 10 || remoteCount > localProds.length;
+        const remoteTime = new Date(remoteMeta.lastUpdated || 0).getTime();
+        const localTime = new Date(localMeta?.lastUpdated || 0).getTime();
+        if (!isNaN(remoteTime) && !isNaN(localTime)) {
+          if (remoteTime > localTime) return true;
+          if (remoteTime < localTime) return false;
+          return force && localProds.length !== remoteCount;
+        }
+        return force && localProds.length !== remoteCount;
+      };
+
       // 1. Tenta baixar catálogo completo diretamente do servidor Node (/api/products/all)
       try {
         const res = await fetch(`/api/products/all?_t=${Date.now()}`);
@@ -114,12 +139,13 @@ export const api = {
           const data = await res.json();
           if (data && Array.isArray(data.items) && data.items.length > 10) {
             const fullMeta = buildCatalogMeta(data.items, data.meta, 'Servidor Marsil');
-            const isDifferent = force || localProds.length <= 10 || fullMeta.lastUpdated !== localMeta?.lastUpdated || localProds.length !== data.items.length;
-            if (isDifferent) {
+            if (shouldApplyRemote(fullMeta, data.items.length)) {
               await localCatalogService.setCatalog(data.items, fullMeta);
               if (typeof window !== 'undefined') {
                 window.dispatchEvent(new CustomEvent('marsil_catalog_refreshed', { detail: fullMeta }));
               }
+            } else if (localProds.length > 10 && localMeta) {
+              return localMeta;
             }
             return fullMeta;
           }
@@ -138,9 +164,7 @@ export const api = {
       // 3. Tenta sincronizar a partir do Firebase Firestore
       try {
         const meta = await firebaseService.getCatalogMeta();
-        const shouldDownload = force || localProds.length <= 10 || (meta.lastUpdated && meta.lastUpdated !== localMeta?.lastUpdated);
-
-        if (shouldDownload && meta.totalProducts > 0) {
+        if (meta.totalProducts > 0 && shouldApplyRemote(meta, meta.totalProducts)) {
           const firestoreProds = await firebaseService.getProductsFromFirestore();
           if (firestoreProds && firestoreProds.length > 0) {
             const fullMeta = buildCatalogMeta(firestoreProds, meta, 'Firebase Firestore');
@@ -163,11 +187,13 @@ export const api = {
           const snapData = await snapRes.json();
           if (snapData && Array.isArray(snapData.items) && snapData.items.length > 10) {
             const fullMeta = buildCatalogMeta(snapData.items, snapData.meta, 'Catálogo Marsil');
-            await localCatalogService.setCatalog(snapData.items, fullMeta);
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('marsil_catalog_refreshed', { detail: fullMeta }));
+            if (shouldApplyRemote(fullMeta, snapData.items.length)) {
+              await localCatalogService.setCatalog(snapData.items, fullMeta);
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('marsil_catalog_refreshed', { detail: fullMeta }));
+              }
+              return fullMeta;
             }
-            return fullMeta;
           }
         }
       } catch (err) {
@@ -324,28 +350,31 @@ export const api = {
     // 1. Salva imediatamente no IndexedDB local para busca sem latência no dispositivo atual
     await localCatalogService.setCatalog(parsedProducts, parsedMeta);
 
-    // 2. Persiste no Firebase Firestore para sincronização ultrarrápida com todos os usuários/PWA
-    try {
-      await firebaseService.saveProductsToFirestore(parsedProducts, parsedMeta);
-    } catch (err: any) {
-      console.warn('[Firebase] Aviso ao persistir no Firestore:', err.message);
-    }
-
-    // 3. Atualiza o backend Node com TODOS os produtos (sem truncar) e aguarda confirmação
+    // 2. Atualiza o backend Node primeiro (sem duplicar escrita no Firestore) para gravar database.json + snapshot
     if (typeof window !== 'undefined') {
       try {
         const bodyPayload = typeof csvTextOrData === 'string'
-          ? { csvText: csvTextOrData, sourceName }
-          : { items: parsedProducts, sourceName };
+          ? { csvText: csvTextOrData, sourceName, skipFirestoreSync: true }
+          : { items: parsedProducts, sourceName, skipFirestoreSync: true };
 
-        await fetch('/api/products/batch', {
+        const batchRes = await fetch('/api/products/batch', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(bodyPayload)
         });
+        if (!batchRes.ok) {
+          console.warn('[Server] Servidor Node respondeu com erro ao gravar lote:', batchRes.status);
+        }
       } catch (err: any) {
         console.warn('[Server] Aviso ao enviar produtos ao servidor Node:', err.message);
       }
+    }
+
+    // 3. Persiste no Firebase Firestore uma única vez para sincronização com outros dispositivos
+    try {
+      await firebaseService.saveProductsToFirestore(parsedProducts, parsedMeta);
+    } catch (err: any) {
+      console.warn('[Firebase] Aviso ao persistir no Firestore:', err.message);
     }
 
     // 4. Notifica a aplicação local para atualizar a visualização imediatamente

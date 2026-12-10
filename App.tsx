@@ -170,11 +170,19 @@ export default function App() {
       }
     });
 
-    // 4. Escuta metadados do catálogo em tempo real no Firestore (reflete novas planilhas instantaneamente)
+    // 4. Escuta metadados do catálogo em tempo real no Firestore (reflete apenas versões mais novas)
     const unsubCatalogMeta = firebaseService.subscribeToCatalogMeta((liveMeta) => {
       if (liveMeta && liveMeta.lastUpdated && liveMeta.totalProducts > 0) {
         setCatalogMeta(prev => {
-          if (prev.totalProducts > 0 && prev.lastUpdated && prev.lastUpdated !== liveMeta.lastUpdated) {
+          const liveTime = new Date(liveMeta.lastUpdated).getTime();
+          const prevTime = new Date(prev.lastUpdated || 0).getTime();
+          const isNewer = !isNaN(liveTime) && (isNaN(prevTime) || liveTime > prevTime);
+
+          if (prev.totalProducts > 10 && !isNewer) {
+            return prev;
+          }
+
+          if (prev.totalProducts <= 10 || isNewer) {
             console.log("[App] Nova versão de catálogo detectada no Firestore! Atualizando produtos...");
             api.syncCatalog(true).then(newMeta => {
               if (newMeta && newMeta.totalProducts > 0) {
